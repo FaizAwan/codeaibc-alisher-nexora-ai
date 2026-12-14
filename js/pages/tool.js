@@ -1,7 +1,8 @@
 /* ===== NEXORA AI — tool workspace =====
-   API-first: every generation tries the real backend (POST api/generate).
-   If the backend is unreachable (static preview), it falls back to the
-   clearly labeled Demo Mode so the UI always works. */
+   API-first: every generation calls the real backend (POST api/generate).
+   Image/video tools NEVER fall back to mock results — if the backend or
+   API key is missing, a clear error is shown. Text tools may fall back to
+   a clearly labeled Demo Mode so the UI stays usable in static previews. */
 (function () {
   const params = new URLSearchParams(location.search);
   const tool = TOOLS.find(t => t.id === params.get('id'));
@@ -22,7 +23,7 @@
     </div>
     <div class="workspace">
       <form class="ws-panel glass" id="genForm">
-        <div class="demo-banner" id="modeBanner">⚠ <span><b>Demo Mode.</b> The AI backend isn't connected in this preview — results are sample previews. Run the Express server locally with provider keys in <code>server/.env</code> for live generation.</span></div>
+        <div class="demo-banner" id="modeBanner" hidden>⚠ <span id="modeBannerText"></span></div>
         <div class="field">
           <label for="prompt">${tool.input === 'file' ? 'Upload file' : 'Your prompt'}</label>
           ${tool.input === 'textarea'
@@ -73,6 +74,7 @@
   const out = document.getElementById('output');
   const btn = document.getElementById('genBtn');
   const banner = document.getElementById('modeBanner');
+  const bannerText = document.getElementById('modeBannerText');
   const hint = document.getElementById('creditHint');
   function updateHint() {
     const u = Store.current();
@@ -81,7 +83,9 @@
   updateHint();
 
   /* ---------- shared action bar (copy / download / save / share / clear) ---------- */
-  let current = null; // { kind:'text'|'image', text, canvas }
+  let current = null;   // { kind:'text'|'image', text, src }
+  let promptVal = '';   // the prompt used for the current result
+
   function renderActions() {
     const bar = document.createElement('div');
     bar.className = 'output-actions';
@@ -99,17 +103,17 @@
       }
       if (!current) { toast('Generate something first.'); return; }
       if (act === 'copy') {
-        const txt = current.kind === 'text' ? current.text : (prompt || current.text || '');
+        const txt = current.kind === 'text' ? current.text : (promptVal || current.text || '');
         navigator.clipboard?.writeText(txt)
           .then(() => toast('Copied to clipboard.'))
           .catch(() => toast('Copy failed — your browser blocked clipboard access.'));
       } else if (act === 'download') {
-        if (current.kind === 'image' && current.canvas) {
-          current.canvas.toBlob(blob => {
-            const a = document.createElement('a');
-            a.href = URL.createObjectURL(blob); a.download = 'nexora-' + tool.id + '.png'; a.click();
-            URL.revokeObjectURL(a.href); toast('Image downloaded.');
-          }, 'image/png');
+        if (current.kind === 'image' && current.src) {
+          /* download the real generated image through the backend proxy */
+          const a = document.createElement('a');
+          a.href = current.src; a.download = 'nexora-' + tool.id + '.png';
+          a.target = '_blank'; a.rel = 'noopener'; a.click();
+          toast('Image opened — right-click and "Save image" if the download does not start.');
         } else {
           const blob = new Blob([current.text || ''], { type: 'text/plain' });
           const a = document.createElement('a');
@@ -119,7 +123,7 @@
       } else if (act === 'save') {
         const entry = {
           id: 'g_' + Date.now(), tool: tool.name, toolId: tool.id,
-          prompt: prompt || (file ? file.name : ''),
+          prompt: promptVal || (file ? file.name : ''),
           preview: current.kind === 'text' ? current.text.slice(0, 120) : (current.text || 'Image result')
         };
         toast(Store.toggleSave(entry) ? 'Saved to your creations.' : 'Removed from saved.');
@@ -142,41 +146,40 @@
     out.appendChild(pre);
     out.appendChild(renderActions());
   }
-  function showImage(caption) {
-    /* draw a real image on a canvas so Download produces an actual PNG */
-    const cv = document.createElement('canvas');
-    cv.width = 1024; cv.height = 640;
-    const ctx = cv.getContext('2d');
-    const g = ctx.createLinearGradient(0, 0, 1024, 640);
-    g.addColorStop(0, '#8b5cf6'); g.addColorStop(.5, '#6366f1'); g.addColorStop(1, '#22d3ee');
-    ctx.fillStyle = g; ctx.fillRect(0, 0, 1024, 640);
-    ctx.fillStyle = 'rgba(255,255,255,.92)';
-    ctx.font = '600 34px "Space Grotesk", sans-serif';
-    ctx.textAlign = 'center';
-    ctx.fillText('NEXORA AI', 512, 300);
-    ctx.font = '400 20px Inter, sans-serif';
-    const words = (prompt || caption).slice(0, 80).split(' ');
-    let line = '', y = 350;
-    for (const w of words) {
-      if ((line + w).length > 40) { ctx.fillText(line, 512, y); y += 30; line = ''; }
-      line += w + ' ';
-    }
-    ctx.fillText(line.trim(), 512, y);
-    current = { kind: 'image', text: caption, canvas: cv };
+
+  /* Real generated image from the AI API (URL or base64 data URL) */
+  function showImage(src, caption) {
+    current = { kind: 'image', text: caption || 'AI generated image', src };
     out.innerHTML = '<h3>Result</h3>';
     const img = document.createElement('img');
-    img.className = 'gen-img'; img.alt = caption; img.style.borderRadius = '10px';
-    img.src = cv.toDataURL('image/png');
+    img.className = 'gen-img';
+    img.alt = current.text;
+    img.style.borderRadius = '10px';
+    img.src = src;
+    img.onerror = () => {
+      const p = document.createElement('p');
+      p.className = 'muted'; p.style.color = 'var(--error)';
+      p.textContent = 'The image was generated but could not be displayed (the provider URL may have expired). Try generating again.';
+      out.appendChild(p);
+    };
     out.appendChild(img);
-    const p = document.createElement('p'); p.className = 'muted'; p.textContent = caption;
+    const p = document.createElement('p'); p.className = 'muted'; p.textContent = current.text;
     out.appendChild(p);
     out.appendChild(renderActions());
+  }
+
+  /* ---------- error state (clear, actionable — no mock results) ---------- */
+  function showError(title, msg) {
+    out.innerHTML = `<div class="empty" style="padding:40px 10px"><div class="empty-ic">⚠</div>
+      <h3>${title}</h3><p>${msg}</p>
+      <button class="btn btn-primary" id="retryBtn">Try again</button></div>`;
+    document.getElementById('retryBtn').addEventListener('click', () => form.requestSubmit());
   }
 
   /* ---------- generate ---------- */
   form.addEventListener('submit', e => {
     e.preventDefault();
-    const promptVal = document.getElementById('prompt')?.value.trim();
+    promptVal = document.getElementById('prompt')?.value.trim() || '';
     if (tool.input !== 'file' && !promptVal) { toast('Please enter a prompt first.'); return; }
     if (tool.input === 'file' && !file) { toast('Please upload a file first.'); return; }
 
@@ -194,37 +197,66 @@
       <div class="skeleton" style="height:14px;width:70%"></div>`;
 
     const wantsImage = ['image', 'video'].includes(tool.cat);
-    const done = (text, isImage) => {
+
+    const finish = (data) => {
       Store.addHistory({ tool: tool.name, toolId: tool.id, prompt: promptVal || (file ? file.name : '') });
       btn.disabled = false; btn.textContent = '✦ Generate again';
-      isImage ? showImage(text) : showText(text);
-    };
-    const fail = msg => {
-      btn.disabled = false; btn.textContent = '✦ Generate';
-      out.innerHTML = `<div class="empty" style="padding:40px 10px"><div class="empty-ic">⚠</div><h3>Generation failed</h3><p>${msg}</p></div>`;
+      if (data.type === 'image' && (data.url || data.imageDataUrl)) {
+        showImage(data.imageDataUrl || data.url, data.text);
+      } else if (data.type === 'audio' && data.audioBase64) {
+        showText('🔊 Audio generated successfully.\n\nA ' + (data.audioBase64.length / 1024 | 0) + ' KB audio file was returned by the AI provider. Download support for audio arrives next — the generation itself is real.');
+      } else {
+        showText(data.text || 'Result ready.');
+      }
     };
 
-    /* 1) try the real backend first (relative URL — works when server/index.js runs) */
+    /* real backend call (relative URL — works when server/index.js runs) */
     const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), 20000);
+    const timeout = setTimeout(() => controller.abort(), 60000);
     fetch('api/generate', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       signal: controller.signal,
       body: JSON.stringify({ toolId: tool.id, prompt: promptVal || file?.name || '', style: document.getElementById('style').value })
     })
-      .then(r => { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
-      .then(j => {
+      .then(async r => {
         clearTimeout(timeout);
-        if (!j?.data) throw new Error('Bad response');
-        banner.style.display = 'none';
-        done(j.data.text || j.data.caption || 'Result ready.', j.data.type === 'image');
+        let j = null;
+        try { j = await r.json(); } catch { /* non-JSON response */ }
+        if (!r.ok) {
+          const srvMsg = j?.error?.message;
+          if (r.status === 503 && srvMsg) {
+            /* backend running but API key missing — show exactly what to do */
+            throw new Error(srvMsg + ' Add the key, restart the server, and generate again.');
+          }
+          throw new Error(srvMsg || 'The AI backend returned an error (HTTP ' + r.status + ').');
+        }
+        if (!j?.data) throw new Error('The backend returned an unexpected response.');
+        return j.data;
       })
-      .catch(() => {
-        /* 2) backend not running (static preview) → labeled Demo Mode */
+      .then(data => {
+        banner.hidden = true;
+        finish(data);
+      })
+      .catch(err => {
         clearTimeout(timeout);
-        const demo = DEMO_OUTPUT[tool.cat];
-        setTimeout(() => done(demo.type === 'image' ? demo.caption : demo.text, demo.type === 'image'), 900);
+        btn.disabled = false; btn.textContent = '✦ Generate';
+        const offline = err.name === 'TypeError' || err.name === 'AbortError';
+        if (wantsImage) {
+          /* Image/video tools: NEVER show mock images — show a clear error */
+          showError(
+            offline ? 'AI backend not connected' : 'Image generation failed',
+            offline
+              ? 'Could not reach the AI backend. Start it locally with <code>npm install &amp;&amp; npm start</code> inside the project, add your <code>IMAGE_API_KEY</code> to <code>server/.env</code>, then try again. Mock images are never shown.'
+              : escapeHtml(err.message)
+          );
+        } else {
+          /* Text tools: labeled Demo Mode fallback so the UI stays usable */
+          bannerText.innerHTML = '<b>Demo Mode.</b> The AI backend isn\u2019t connected in this preview — this result is a sample. Run the Express server locally with keys in <code>server/.env</code> for live generation.';
+          banner.hidden = false;
+          const demo = DEMO_OUTPUT[tool.cat];
+          setTimeout(() => finish(demo.type === 'image' ? { type:'text', text: demo.caption } : demo), 600);
+        }
       });
   });
 

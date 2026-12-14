@@ -34,17 +34,30 @@ async function callLLM(prompt, key) {
   return { type: 'text', text: json.choices?.[0]?.message?.content ?? '' };
 }
 
-/* Image — OpenAI-compatible images endpoint (DALL·E / any compatible vendor) */
+/* Image — OpenAI-compatible images endpoint (DALL·E / any compatible vendor).
+   Returns a displayable image: a hosted URL when the provider gives one,
+   otherwise the base64 payload converted to a data: URL the <img> can show. */
 async function callImageAPI(prompt, key) {
   const base = process.env.IMAGE_BASE_URL || 'https://api.openai.com/v1';
   const res = await fetch(base + '/images/generations', {
     method: 'POST',
     headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' },
-    body: JSON.stringify({ model: process.env.IMAGE_MODEL || 'dall-e-3', prompt, n: 1, size: '1024x1024' }),
+    body: JSON.stringify({
+      model: process.env.IMAGE_MODEL || 'dall-e-3',
+      prompt, n: 1, size: process.env.IMAGE_SIZE || '1024x1024',
+      response_format: 'b64_json', /* guarantees displayable data, no expiring URLs */
+    }),
   });
-  if (!res.ok) throw new Error('Image provider error ' + res.status);
+  if (!res.ok) {
+    let detail = '';
+    try { detail = (await res.json())?.error?.message || ''; } catch { /* ignore */ }
+    throw new Error('Image provider error ' + res.status + (detail ? ': ' + detail : ''));
+  }
   const json = await res.json();
-  return { type: 'image', text: json.data?.[0]?.url || json.data?.[0]?.b64_json || 'Image ready', url: json.data?.[0]?.url };
+  const item = json.data?.[0];
+  if (item?.b64_json) return { type: 'image', imageDataUrl: 'data:image/png;base64,' + item.b64_json, text: 'AI generated image' };
+  if (item?.url) return { type: 'image', url: item.url, text: 'AI generated image' };
+  throw new Error('Image provider returned no image data.');
 }
 
 /* Audio — text-to-speech endpoint; returns base64 audio (front end can play/download) */
@@ -79,11 +92,14 @@ app.post('/api/generate', rateLimit, async (req, res) => {
     if (prompt.length > 4000) return res.status(400).json({ error: { message: 'Prompt too long (max 4000 chars).' } });
     const prov = providerFor(toolId);
     const key = process.env[prov.env];
-    if (!key) return res.status(503).json({ error: { message: 'Provider not configured. Add ' + prov.env + ' to server/.env' } });
+    if (!key) {
+      /* explicit, actionable error — the front end shows this verbatim */
+      return res.status(503).json({ error: { message: 'API key missing: set ' + prov.env + ' in server/.env.' } });
+    }
     const data = await prov.run(prompt.trim(), key);
     res.json({ data });
   } catch (err) {
-    console.error('[generate]', err.message); /* logged server-side only, never leaked */
+    console.error('[generate]', err.message); /* logged server-side only, never leaked raw */
     res.status(500).json({ error: { message: 'Generation failed. Please try again.' } });
   }
 });
