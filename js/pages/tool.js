@@ -15,6 +15,7 @@
 
   main.innerHTML = `
     <div class="page-head" style="text-align:left">
+      <div class="card-ic" style="margin-bottom:12px"><i data-lucide="${tool.icon}"></i></div>
       <span class="tag">${cat.name}</span>
       <h1 style="margin-top:10px">${tool.name}</h1>
       <p>${tool.desc}</p>

@@ -42,8 +42,12 @@ function renderAuth() {
 }
 function escapeHtml(s) { const d = document.createElement('div'); d.textContent = String(s); return d.innerHTML; }
 
-/* Icons (lucide) */
-function refreshIcons() { if (window.lucide) lucide.createIcons(); }
+/* Icons: try the Lucide CDN first, then fill anything it missed with the
+   built-in inline-SVG library (js/icons.js) — so no icon box is ever empty. */
+function refreshIcons() {
+  if (window.lucide) { try { lucide.createIcons(); } catch {} }
+  if (window.nxIcons) window.nxIcons();
+}
 
 /* Scroll reveal */
 const io = new IntersectionObserver(es => es.forEach(e => { if (e.isIntersecting) { e.target.classList.add('in'); io.unobserve(e.target); } }), { threshold:.12 });
