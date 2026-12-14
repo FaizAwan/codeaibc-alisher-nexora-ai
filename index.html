@@ -1,0 +1,118 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>NEXORA AI — One Platform. Infinite Intelligence.</title>
+<meta name="description" content="NEXORA AI — every AI tool you need in one intelligent workspace.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="css/base.css">
+<link rel="stylesheet" href="css/components.css">
+<link rel="stylesheet" href="css/pages.css">
+</head>
+<body>
+<canvas id="particles" aria-hidden="true"></canvas>
+<div class="orb orb-1" aria-hidden="true"></div>
+<div class="orb orb-2" aria-hidden="true"></div>
+
+<header class="nav glass">
+  <a class="brand" href="index.html">
+    <span class="brand-mark" aria-hidden="true">N</span>
+    <span class="brand-name">NEXORA<span class="brand-ai">AI</span></span>
+  </a>
+  <nav class="nav-links" id="navLinks" aria-label="Main">
+    <a href="index.html">Home</a>
+    <a href="tools.html">AI Tools</a>
+    <a href="pricing.html">Pricing</a>
+    <a href="dashboard.html">Dashboard</a>
+  </nav>
+  <div class="nav-actions">
+    <button class="icon-btn" id="themeToggle" aria-label="Toggle light mode">◐</button>
+    <div id="authArea" class="auth-area"></div>
+    <button class="icon-btn burger" id="menuBtn" aria-label="Open menu" aria-expanded="false">☰</button>
+  </div>
+</header>
+
+<main>
+  <section class="hero">
+    <div class="container hero-inner">
+      <span class="pill reveal">✦ 30+ AI tools · One workspace</span>
+      <h1 class="hero-title reveal">The Future of <span class="grad-text">AI</span> Starts Here.</h1>
+      <p class="hero-sub reveal">Explore, create, automate, and innovate with every AI tool you need — all in one intelligent workspace.</p>
+      <form class="ai-search reveal" id="heroSearch" role="search">
+        <svg class="search-ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m21 21-4-4"/></svg>
+        <label class="sr-only" for="heroQ">Search AI tools</label>
+        <input id="heroQ" type="search" placeholder="What do you want to create today?" autocomplete="off">
+        <button class="btn btn-primary" type="submit">Search</button>
+      </form>
+      <div class="hero-ctas reveal">
+        <a class="btn btn-primary btn-lg" href="tools.html">Explore AI Tools</a>
+        <a class="btn btn-ghost btn-lg" href="auth.html?mode=register">Get Started Free</a>
+      </div>
+      <div class="hero-chips reveal" id="heroChips" aria-label="Popular searches"></div>
+    </div>
+  </section>
+
+  <section class="stats container reveal" id="statsRow" aria-label="Platform statistics"></section>
+
+  <section class="section container">
+    <div class="section-head reveal">
+      <h2>Featured <span class="grad-text">AI Tools</span></h2>
+      <a class="link-arrow" href="tools.html">View all →</a>
+    </div>
+    <div class="grid-3" id="featuredGrid"></div>
+  </section>
+
+  <section class="section container">
+    <div class="section-head reveal">
+      <h2>Trending <span class="grad-text">Now</span></h2>
+      <a class="link-arrow" href="tools.html?sort=popular">Explore trending →</a>
+    </div>
+    <div class="grid-4" id="trendingGrid"></div>
+  </section>
+
+  <section class="section container">
+    <div class="section-head reveal">
+      <h2>Recently <span class="grad-text">Added</span></h2>
+      <a class="link-arrow" href="tools.html?sort=new">See what's new →</a>
+    </div>
+    <div class="grid-4" id="recentGrid"></div>
+  </section>
+
+  <section class="section container">
+    <div class="section-head reveal"><h2>Loved by <span class="grad-text">Creators</span></h2></div>
+    <div class="grid-3" id="testimonials"></div>
+  </section>
+
+  <section class="section container">
+    <div class="cta-band glass reveal">
+      <h2>Everything Intelligent. <span class="grad-text">One Destination.</span></h2>
+      <p>Join thousands of creators, developers and teams building faster with NEXORA AI.</p>
+      <a class="btn btn-primary btn-lg" href="auth.html?mode=register">Start Free — No Card Required</a>
+    </div>
+  </section>
+</main>
+
+<footer class="footer">
+  <div class="container footer-grid">
+    <div>
+      <a class="brand" href="index.html"><span class="brand-mark">N</span><span class="brand-name">NEXORA<span class="brand-ai">AI</span></span></a>
+      <p class="footer-tag">One Platform. Infinite Intelligence.</p>
+      <div class="socials" id="socials"></div>
+    </div>
+    <div><h4>Product</h4><a href="tools.html">AI Tools</a><a href="pricing.html">Pricing</a><a href="dashboard.html">Dashboard</a></div>
+    <div><h4>Categories</h4><a href="tools.html?cat=chat">Chat &amp; Assistants</a><a href="tools.html?cat=image">Image Generation</a><a href="tools.html?cat=video">Video Generation</a><a href="tools.html?cat=developer">Developer Tools</a></div>
+    <div><h4>Account</h4><a href="auth.html">Sign in</a><a href="auth.html?mode=register">Create account</a><a href="admin.html">Admin</a></div>
+  </div>
+  <div class="container footer-bottom">© 2025 NEXORA AI — Everything Intelligent. One Destination.</div>
+</footer>
+
+<div id="toast" class="toast" role="status" aria-live="polite"></div>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/lucide/0.454.0/umd/lucide.min.js"></script>
+<script src="js/data.js"></script>
+<script src="js/store.js"></script>
+<script src="js/app.js"></script>
+<script src="js/pages/home.js"></script>
+</body>
+</html>

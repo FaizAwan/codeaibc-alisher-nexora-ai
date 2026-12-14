@@ -1,0 +1,72 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>AI Tools Directory — NEXORA AI</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="css/base.css">
+<link rel="stylesheet" href="css/components.css">
+<link rel="stylesheet" href="css/pages.css">
+</head>
+<body>
+<div class="orb orb-1" aria-hidden="true"></div>
+
+<header class="nav glass">
+  <a class="brand" href="index.html"><span class="brand-mark">N</span><span class="brand-name">NEXORA<span class="brand-ai">AI</span></span></a>
+  <nav class="nav-links" id="navLinks" aria-label="Main">
+    <a href="index.html">Home</a><a href="tools.html" class="active">AI Tools</a><a href="pricing.html">Pricing</a><a href="dashboard.html">Dashboard</a>
+  </nav>
+  <div class="nav-actions">
+    <button class="icon-btn" id="themeToggle" aria-label="Toggle light mode">◐</button>
+    <div id="authArea" class="auth-area"></div>
+    <button class="icon-btn burger" id="menuBtn" aria-label="Open menu" aria-expanded="false">☰</button>
+  </div>
+</header>
+
+<main class="container page">
+  <div class="page-head">
+    <h1>AI Tools <span class="grad-text">Directory</span></h1>
+    <p>Search, filter and discover every tool in the NEXORA ecosystem.</p>
+  </div>
+
+  <div class="toolbar glass">
+    <div class="search-wrap">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m21 21-4-4"/></svg>
+      <label class="sr-only" for="toolSearch">Search tools</label>
+      <input id="toolSearch" type="search" placeholder="Search 30+ AI tools…" autocomplete="off">
+    </div>
+    <label class="sr-only" for="catFilter">Category</label>
+    <select id="catFilter"><option value="all">All categories</option></select>
+    <label class="sr-only" for="sortSel">Sort by</label>
+    <select id="sortSel">
+      <option value="popular">Most popular</option>
+      <option value="new">Recently added</option>
+      <option value="az">A → Z</option>
+    </select>
+    <button class="btn btn-ghost" id="favOnly">★ Favorites</button>
+  </div>
+
+  <div class="chip-row" id="catChips" aria-label="Category shortcuts"></div>
+  <p class="result-count" id="resultCount" role="status"></p>
+  <div class="grid-3" id="toolsGrid"></div>
+  <div class="empty" id="emptyState" hidden>
+    <div class="empty-ic">◌</div>
+    <h3>No tools found</h3>
+    <p>Try a different keyword or clear the filters.</p>
+    <button class="btn btn-ghost" id="clearFilters">Clear filters</button>
+  </div>
+</main>
+
+<footer class="footer">
+  <div class="container footer-bottom">© 2025 NEXORA AI — Everything Intelligent. One Destination.</div>
+</footer>
+<div id="toast" class="toast" role="status" aria-live="polite"></div>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/lucide/0.454.0/umd/lucide.min.js"></script>
+<script src="js/data.js"></script>
+<script src="js/store.js"></script>
+<script src="js/app.js"></script>
+<script src="js/pages/tools.js"></script>
+</body>
+</html>

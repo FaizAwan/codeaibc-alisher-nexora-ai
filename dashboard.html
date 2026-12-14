@@ -1,0 +1,105 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Dashboard — NEXORA AI</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="css/base.css">
+<link rel="stylesheet" href="css/components.css">
+<link rel="stylesheet" href="css/pages.css">
+</head>
+<body>
+<div class="orb orb-1" aria-hidden="true"></div>
+
+<header class="nav glass">
+  <a class="brand" href="index.html"><span class="brand-mark">N</span><span class="brand-name">NEXORA<span class="brand-ai">AI</span></span></a>
+  <nav class="nav-links" id="navLinks" aria-label="Main">
+    <a href="index.html">Home</a><a href="tools.html">AI Tools</a><a href="pricing.html">Pricing</a><a href="dashboard.html" class="active">Dashboard</a>
+  </nav>
+  <div class="nav-actions">
+    <button class="icon-btn" id="themeToggle" aria-label="Toggle light mode">◐</button>
+    <div id="authArea" class="auth-area"></div>
+    <button class="icon-btn burger" id="menuBtn" aria-label="Open menu" aria-expanded="false">☰</button>
+  </div>
+</header>
+
+<main class="container page">
+  <div class="page-head">
+    <h1>Welcome back, <span class="grad-text" id="userName">Creator</span></h1>
+    <p>Your intelligent workspace at a glance.</p>
+  </div>
+
+  <nav class="tabs" id="dashTabs" aria-label="Dashboard sections">
+    <button class="tab active" data-tab="overview">Overview</button>
+    <button class="tab" data-tab="history">History</button>
+    <button class="tab" data-tab="saved">Saved</button>
+    <button class="tab" data-tab="favorites">Favorites</button>
+    <button class="tab" data-tab="settings">Settings</button>
+  </nav>
+
+  <section id="tab-overview" class="tab-panel">
+    <div class="kpi-row" id="kpiRow"></div>
+    <div class="dash-grid">
+      <div class="panel glass">
+        <h3>Usage this week</h3>
+        <canvas id="usageChart" height="220" aria-label="Weekly usage chart"></canvas>
+      </div>
+      <div class="panel glass">
+        <h3>Recently used tools</h3>
+        <div id="recentTools" class="mini-list"></div>
+      </div>
+    </div>
+  </section>
+
+  <section id="tab-history" class="tab-panel" hidden>
+    <div class="panel glass">
+      <div class="panel-head"><h3>Generation history</h3><button class="btn btn-ghost btn-sm" id="clearHistory">Clear history</button></div>
+      <div id="historyList" class="mini-list"></div>
+    </div>
+  </section>
+
+  <section id="tab-saved" class="tab-panel" hidden>
+    <div class="panel glass">
+      <h3>Saved creations</h3>
+      <div id="savedList" class="mini-list"></div>
+    </div>
+  </section>
+
+  <section id="tab-favorites" class="tab-panel" hidden>
+    <div class="grid-3" id="favGrid"></div>
+    <div class="empty" id="favEmpty" hidden><div class="empty-ic">★</div><h3>No favorites yet</h3><p>Tap the star on any tool card to save it here.</p><a class="btn btn-primary" href="tools.html">Browse tools</a></div>
+  </section>
+
+  <section id="tab-settings" class="tab-panel" hidden>
+    <div class="dash-grid">
+      <div class="panel glass">
+        <h3>Profile</h3>
+        <form id="profileForm" class="form-col">
+          <div class="field"><label for="pfName">Full name</label><input id="pfName" required></div>
+          <div class="field"><label for="pfEmail">Email</label><input id="pfEmail" type="email" required></div>
+          <button class="btn btn-primary" type="submit">Save profile</button>
+        </form>
+      </div>
+      <div class="panel glass">
+        <h3>Subscription</h3>
+        <div id="subBox"></div>
+        <a class="btn btn-primary" href="pricing.html">Manage plan</a>
+      </div>
+    </div>
+  </section>
+</main>
+
+<footer class="footer">
+  <div class="container footer-bottom">© 2025 NEXORA AI — Everything Intelligent. One Destination.</div>
+</footer>
+<div id="toast" class="toast" role="status" aria-live="polite"></div>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/lucide/0.454.0/umd/lucide.min.js"></script>
+<script src="js/data.js"></script>
+<script src="js/store.js"></script>
+<script src="js/app.js"></script>
+<script src="js/pages/dashboard.js"></script>
+</body>
+</html>

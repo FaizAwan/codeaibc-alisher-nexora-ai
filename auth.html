@@ -1,0 +1,60 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Sign in — NEXORA AI</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="css/base.css">
+<link rel="stylesheet" href="css/components.css">
+<link rel="stylesheet" href="css/pages.css">
+</head>
+<body>
+<div class="orb orb-1" aria-hidden="true"></div>
+<div class="orb orb-2" aria-hidden="true"></div>
+
+<header class="nav glass">
+  <a class="brand" href="index.html"><span class="brand-mark">N</span><span class="brand-name">NEXORA<span class="brand-ai">AI</span></span></a>
+  <nav class="nav-links" id="navLinks" aria-label="Main">
+    <a href="index.html">Home</a><a href="tools.html">AI Tools</a><a href="pricing.html">Pricing</a>
+  </nav>
+  <div class="nav-actions">
+    <button class="icon-btn" id="themeToggle" aria-label="Toggle light mode">◐</button>
+    <button class="icon-btn burger" id="menuBtn" aria-label="Open menu" aria-expanded="false">☰</button>
+  </div>
+</header>
+
+<main class="auth-wrap container">
+  <div class="auth-card glass">
+    <h1 id="authTitle">Welcome back</h1>
+    <p class="auth-sub" id="authSub">Sign in to your intelligent workspace.</p>
+    <div class="tabs" role="tablist">
+      <button class="tab active" id="tabLogin" role="tab" aria-selected="true">Sign in</button>
+      <button class="tab" id="tabRegister" role="tab" aria-selected="false">Create account</button>
+    </div>
+    <form id="loginForm" class="form-col" novalidate>
+      <div class="field"><label for="liEmail">Email</label><input id="liEmail" type="email" required autocomplete="email"></div>
+      <div class="field"><label for="liPass">Password</label><input id="liPass" type="password" required minlength="6" autocomplete="current-password"></div>
+      <p class="form-error" id="liError" role="alert" hidden></p>
+      <button class="btn btn-primary btn-lg" type="submit">Sign in</button>
+      <p class="hint">Demo account: <code>demo@nexora.ai</code> / <code>demo123</code></p>
+    </form>
+    <form id="registerForm" class="form-col" hidden novalidate>
+      <div class="field"><label for="rgName">Full name</label><input id="rgName" required autocomplete="name"></div>
+      <div class="field"><label for="rgEmail">Email</label><input id="rgEmail" type="email" required autocomplete="email"></div>
+      <div class="field"><label for="rgPass">Password (min 6 chars)</label><input id="rgPass" type="password" required minlength="6" autocomplete="new-password"></div>
+      <p class="form-error" id="rgError" role="alert" hidden></p>
+      <button class="btn btn-primary btn-lg" type="submit">Create free account</button>
+    </form>
+  </div>
+</main>
+
+<div id="toast" class="toast" role="status" aria-live="polite"></div>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/lucide/0.454.0/umd/lucide.min.js"></script>
+<script src="js/data.js"></script>
+<script src="js/store.js"></script>
+<script src="js/app.js"></script>
+<script src="js/pages/auth.js"></script>
+</body>
+</html>
