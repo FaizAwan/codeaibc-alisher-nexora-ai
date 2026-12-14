@@ -1,8 +1,9 @@
 /* ===== NEXORA AI — tool workspace =====
-   API-first: every generation calls the real backend (POST api/generate).
+   API-first: every generation calls the real backend (POST api/generate),
+   which on this platform is the Flask app (app.py) deployed on Publish.
    Image/video tools NEVER fall back to mock results — if the backend or
-   API key is missing, a clear error is shown. Text tools may fall back to
-   a clearly labeled Demo Mode so the UI stays usable in static previews. */
+   API key is missing, a clear, actionable error is shown. Text tools may
+   fall back to a clearly labeled Demo Mode so the UI stays usable. */
 (function () {
   const params = new URLSearchParams(location.search);
   const tool = TOOLS.find(t => t.id === params.get('id'));
@@ -109,7 +110,6 @@
           .catch(() => toast('Copy failed — your browser blocked clipboard access.'));
       } else if (act === 'download') {
         if (current.kind === 'image' && current.src) {
-          /* download the real generated image through the backend proxy */
           const a = document.createElement('a');
           a.href = current.src; a.download = 'nexora-' + tool.id + '.png';
           a.target = '_blank'; a.rel = 'noopener'; a.click();
@@ -204,15 +204,15 @@
       if (data.type === 'image' && (data.url || data.imageDataUrl)) {
         showImage(data.imageDataUrl || data.url, data.text);
       } else if (data.type === 'audio' && data.audioBase64) {
-        showText('🔊 Audio generated successfully.\n\nA ' + (data.audioBase64.length / 1024 | 0) + ' KB audio file was returned by the AI provider. Download support for audio arrives next — the generation itself is real.');
+        showText('🔊 Audio generated successfully.\n\nA ' + (data.audioBase64.length / 1024 | 0) + ' KB audio file was returned by the AI provider.');
       } else {
         showText(data.text || 'Result ready.');
       }
     };
 
-    /* real backend call (relative URL — works when server/index.js runs) */
+    /* real backend call — relative URL, served by the deployed Flask app */
     const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), 60000);
+    const timeout = setTimeout(() => controller.abort(), 90000);
     fetch('api/generate', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -222,12 +222,11 @@
       .then(async r => {
         clearTimeout(timeout);
         let j = null;
-        try { j = await r.json(); } catch { /* non-JSON response */ }
+        try { j = await r.json(); } catch { /* non-JSON response (static hosting) */ }
         if (!r.ok) {
           const srvMsg = j?.error?.message;
           if (r.status === 503 && srvMsg) {
-            /* backend running but API key missing — show exactly what to do */
-            throw new Error(srvMsg + ' Add the key, restart the server, and generate again.');
+            throw new Error(srvMsg);
           }
           throw new Error(srvMsg || 'The AI backend returned an error (HTTP ' + r.status + ').');
         }
@@ -241,18 +240,18 @@
       .catch(err => {
         clearTimeout(timeout);
         btn.disabled = false; btn.textContent = '✦ Generate';
-        const offline = err.name === 'TypeError' || err.name === 'AbortError';
+        const offline = err.name === 'TypeError' || err.name === 'AbortError' || /HTTP 404/.test(err.message || '');
         if (wantsImage) {
           /* Image/video tools: NEVER show mock images — show a clear error */
           showError(
             offline ? 'AI backend not connected' : 'Image generation failed',
             offline
-              ? 'Could not reach the AI backend. Start it locally with <code>npm install &amp;&amp; npm start</code> inside the project, add your <code>IMAGE_API_KEY</code> to <code>server/.env</code>, then try again. Mock images are never shown.'
+              ? 'This preview is static, so the AI backend only runs after you press <b>Publish</b> (the studio deploys <code>app.py</code>). Before publishing, add your real image API key inside the studio: open <code>seed.sql</code> and replace <code>REPLACE_WITH_YOUR_REAL_KEY</code> for <code>image_api_key</code> with your key (or set the <code>IMAGE_API_KEY</code> environment variable). No mock images are ever shown.'
               : escapeHtml(err.message)
           );
         } else {
           /* Text tools: labeled Demo Mode fallback so the UI stays usable */
-          bannerText.innerHTML = '<b>Demo Mode.</b> The AI backend isn\u2019t connected in this preview — this result is a sample. Run the Express server locally with keys in <code>server/.env</code> for live generation.';
+          bannerText.innerHTML = '<b>Demo Mode.</b> The live AI backend isn\u2019t reachable in this static preview — this result is a sample. Press <b>Publish</b> (deploys <code>app.py</code>) with your API key in <code>seed.sql</code> for real generation.';
           banner.hidden = false;
           const demo = DEMO_OUTPUT[tool.cat];
           setTimeout(() => finish(demo.type === 'image' ? { type:'text', text: demo.caption } : demo), 600);
