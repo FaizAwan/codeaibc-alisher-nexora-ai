@@ -3,7 +3,10 @@
    which on this platform is the Flask app (app.py) deployed on Publish.
    Image/video tools NEVER fall back to mock results — if the backend or
    API key is missing, a clear, actionable error is shown. Text tools may
-   fall back to a clearly labeled Demo Mode so the UI stays usable. */
+   fall back to a clearly labeled Demo Mode so the UI stays usable.
+   On load we probe GET api/health so the status banner reports the REAL
+   backend state (connected / key missing / not reachable) instead of a
+   generic guess. */
 (function () {
   const params = new URLSearchParams(location.search);
   const tool = TOOLS.find(t => t.id === params.get('id'));
@@ -82,6 +85,26 @@
     hint.textContent = u ? `Credits: ${u.credits} · 1 credit per generation (${u.plan.toUpperCase()} plan)` : 'Sign in to generate — free accounts get 25 credits.';
   }
   updateHint();
+
+  /* ---------- real backend status probe (GET api/health) ----------
+     backendState: 'checking' | 'connected' | 'key-missing' | 'unreachable' */
+  let backendState = 'checking';
+  (async function probeHealth() {
+    try {
+      const r = await fetch('api/health', { cache: 'no-store' });
+      if (!r.ok) throw new Error('bad status');
+      const j = await r.json();
+      backendState = j?.data?.imageKeyConfigured ? 'connected' : 'key-missing';
+    } catch {
+      backendState = 'unreachable';
+    }
+  })();
+
+  function statusLine() {
+    if (backendState === 'connected') return '<b>AI backend: connected ✓</b> Real generation is active on this published site.';
+    if (backendState === 'key-missing') return '<b>AI backend: connected, but no API key.</b> Open <code>seed.sql</code> in the studio and replace <code>REPLACE_WITH_YOUR_REAL_KEY</code> with your real key, then press <b>Publish</b>.';
+    return '<b>AI backend: not reachable in this static preview.</b> The preview serves files only — press <b>Publish</b> so the studio deploys <code>app.py</code> (Flask) with your key from <code>seed.sql</code>.';
+  }
 
   /* ---------- shared action bar (copy / download / save / share / clear) ---------- */
   let current = null;   // { kind:'text'|'image', text, src }
@@ -225,9 +248,6 @@
         try { j = await r.json(); } catch { /* non-JSON response (static hosting) */ }
         if (!r.ok) {
           const srvMsg = j?.error?.message;
-          if (r.status === 503 && srvMsg) {
-            throw new Error(srvMsg);
-          }
           throw new Error(srvMsg || 'The AI backend returned an error (HTTP ' + r.status + ').');
         }
         if (!j?.data) throw new Error('The backend returned an unexpected response.');
@@ -242,16 +262,23 @@
         btn.disabled = false; btn.textContent = '✦ Generate';
         const offline = err.name === 'TypeError' || err.name === 'AbortError' || /HTTP 404/.test(err.message || '');
         if (wantsImage) {
-          /* Image/video tools: NEVER show mock images — show a clear error */
+          /* Image/video tools: NEVER show mock images — show a clear error.
+             If the server sent a specific message (e.g. "API key missing…"),
+             show it verbatim; otherwise explain the static-preview situation. */
           showError(
             offline ? 'AI backend not connected' : 'Image generation failed',
             offline
-              ? 'This preview is static, so the AI backend only runs after you press <b>Publish</b> (the studio deploys <code>app.py</code>). Before publishing, add your real image API key inside the studio: open <code>seed.sql</code> and replace <code>REPLACE_WITH_YOUR_REAL_KEY</code> for <code>image_api_key</code> with your key (or set the <code>IMAGE_API_KEY</code> environment variable). No mock images are ever shown.'
+              ? statusLine() + ' No mock images are ever shown.'
               : escapeHtml(err.message)
           );
+        } else if (backendState === 'connected') {
+          /* Backend is live but the call failed — show the real error, no demo */
+          showError('Generation failed', escapeHtml(err.message));
         } else {
-          /* Text tools: labeled Demo Mode fallback so the UI stays usable */
-          bannerText.innerHTML = '<b>Demo Mode.</b> The live AI backend isn\u2019t reachable in this static preview — this result is a sample. Press <b>Publish</b> (deploys <code>app.py</code>) with your API key in <code>seed.sql</code> for real generation.';
+          /* Text tools: labeled Demo Mode fallback ONLY while the backend is
+             genuinely unreachable (static preview). The banner reports the
+             true backend state — it is never hidden manually. */
+          bannerText.innerHTML = '<b>Demo Mode.</b> ' + statusLine() + ' This result is a labeled sample, not a real AI output.';
           banner.hidden = false;
           const demo = DEMO_OUTPUT[tool.cat];
           setTimeout(() => finish(demo.type === 'image' ? { type:'text', text: demo.caption } : demo), 600);
