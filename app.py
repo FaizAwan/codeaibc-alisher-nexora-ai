@@ -1,19 +1,22 @@
 """NEXORA AI — live AI backend (Flask, deployed by CodeAIBC on Publish).
 
-The static preview cannot run servers, but this platform DOES deploy Flask
-apps with PostgreSQL. This module provides the real /api/generate endpoint
-the front end already calls. API keys are read from the IMAGE_API_KEY
-environment variable, or from the app_settings table in PostgreSQL
-(edited via seed.sql inside the studio) — never from front-end code.
+This module does two jobs on the published site:
+1. Serves the static front end (index.html, tools.html, css/, js/, …) so the
+   site no longer shows Flask's "NOT FOUND" page at the root URL.
+2. Exposes the real POST /api/generate endpoint the front end calls.
+
+API keys are read from the IMAGE_API_KEY / LLM_API_KEY environment variables,
+or from the app_settings table in PostgreSQL (edited via seed.sql inside the
+studio) — never from front-end code.
 """
 import os
-import base64
 import time
 import psycopg
 import requests
-from flask import Flask, jsonify, request
+from flask import Flask, jsonify, request, send_from_directory, abort
 
-app = Flask(__name__)
+# Serve the static site from the project root; the API routes are added below.
+app = Flask(__name__, static_folder=None)
 
 # Simple in-memory rate limit: 20 requests / 10 min per IP (Redis in prod)
 _HITS = {}
@@ -23,6 +26,12 @@ MAX_HITS = 20
 IMAGE_TOOLS = {"text-to-image", "logo-generator", "image-editor",
                "bg-remover", "photo-enhancer", "avatar-generator", "image-to-video"}
 PLACEHOLDER_MARKERS = ("your_", "replace_with", "here", "xxx")
+
+# Files that may be served to browsers. Everything else (app.py, schema.sql,
+# seed.sql, requirements.txt, server/*, README.md) stays private.
+HTML_PAGES = ("index.html", "tools.html", "tool.html", "dashboard.html",
+              "pricing.html", "auth.html", "admin.html")
+STATIC_DIRS = ("css/", "js/")
 
 
 def db_url():
@@ -122,6 +131,26 @@ def call_llm(prompt):
     text = (r.json().get("choices") or [{}])[0].get("message", {}).get("content", "")
     return {"type": "text", "text": text}, None
 
+
+# ---------------- static site serving (fixes the "NOT FOUND" page) ----------------
+
+@app.get("/")
+def home():
+    return send_from_directory(os.path.dirname(os.path.abspath(__file__)), "index.html")
+
+
+@app.get("/<path:filename>")
+def static_files(filename):
+    """Serve whitelisted site files; hide source, SQL and secret files."""
+    root = os.path.dirname(os.path.abspath(__file__))
+    if filename in HTML_PAGES:
+        return send_from_directory(root, filename)
+    if filename.startswith(STATIC_DIRS):
+        return send_from_directory(root, filename)
+    abort(404)
+
+
+# ---------------- AI API ----------------
 
 @app.get("/api/health")
 def health():
