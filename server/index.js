@@ -1,6 +1,6 @@
-/* ===== NEXORA AI — production integration scaffold (Express) =====
-   Runs locally with `node server/index.js`. Never runs in the hosted preview.
-   Real AI generation happens HERE so API keys never reach the browser. */
+/* ===== NEXORA AI — production AI integration server (Express) =====
+   Run locally: npm install && npm start  (never runs in the static preview).
+   All provider keys live in server/.env — they NEVER reach the browser. */
 import express from 'express';
 import cors from 'cors';
 import 'dotenv/config';
@@ -9,52 +9,81 @@ const app = express();
 app.use(cors());
 app.use(express.json({ limit: '2mb' }));
 
-/* Simple in-memory rate limiter: 20 requests / 10 min per IP.
-   Production: use a store (Redis) keyed by user id. */
+/* --- rate limiting: 20 requests / 10 min per IP (use Redis per-user in prod) --- */
 const hits = new Map();
 function rateLimit(req, res, next) {
   const now = Date.now(), win = 10 * 60 * 1000, max = 20;
-  const k = req.ip;
-  const arr = (hits.get(k) || []).filter(t => now - t < win);
+  const arr = (hits.get(req.ip) || []).filter(t => now - t < win);
   if (arr.length >= max) return res.status(429).json({ error: { message: 'Rate limit reached. Try again later.' } });
-  arr.push(now); hits.set(k, arr); next();
+  arr.push(now); hits.set(req.ip, arr); next();
 }
 
-/* Tool registry mirrors js/data.js; each tool maps to a provider call. */
-const PROVIDERS = {
-  'text-to-image': { env: 'IMAGE_API_KEY',  run: (p, key) => callImageAPI(p, key) },
-  'text-to-speech':{ env: 'AUDIO_API_KEY',  run: (p, key) => callAudioAPI(p, key) },
-  default:         { env: 'LLM_API_KEY',    run: (p, key) => callLLM(p, key) },
-};
+/* ---------- providers (swap endpoints for your chosen vendors) ---------- */
 
+/* Text / code / chat — any OpenAI-compatible chat endpoint */
 async function callLLM(prompt, key) {
-  const res = await fetch('https://api.openai.com/v1/chat/completions', {
+  const base = process.env.LLM_BASE_URL || 'https://api.openai.com/v1';
+  const model = process.env.LLM_MODEL || 'gpt-4o-mini';
+  const res = await fetch(base + '/chat/completions', {
     method: 'POST',
     headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' },
-    body: JSON.stringify({ model: 'gpt-4o-mini', messages: [{ role: 'user', content: prompt }] }),
+    body: JSON.stringify({ model, messages: [{ role: 'user', content: prompt }] }),
   });
-  if (!res.ok) throw new Error('Provider error ' + res.status);
+  if (!res.ok) throw new Error('LLM provider error ' + res.status);
   const json = await res.json();
   return { type: 'text', text: json.choices?.[0]?.message?.content ?? '' };
 }
-/* Implement callImageAPI / callAudioAPI with your chosen provider. */
-const callImageAPI = async () => { throw new Error('Image provider not configured yet.'); };
-const callAudioAPI = async () => { throw new Error('Audio provider not configured yet.'); };
 
-/* POST /api/generate  { toolId, prompt }  →  { data: { type, text } } */
+/* Image — OpenAI-compatible images endpoint (DALL·E / any compatible vendor) */
+async function callImageAPI(prompt, key) {
+  const base = process.env.IMAGE_BASE_URL || 'https://api.openai.com/v1';
+  const res = await fetch(base + '/images/generations', {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ model: process.env.IMAGE_MODEL || 'dall-e-3', prompt, n: 1, size: '1024x1024' }),
+  });
+  if (!res.ok) throw new Error('Image provider error ' + res.status);
+  const json = await res.json();
+  return { type: 'image', text: json.data?.[0]?.url || json.data?.[0]?.b64_json || 'Image ready', url: json.data?.[0]?.url };
+}
+
+/* Audio — text-to-speech endpoint; returns base64 audio (front end can play/download) */
+async function callAudioAPI(prompt, key) {
+  const base = process.env.AUDIO_BASE_URL || 'https://api.openai.com/v1';
+  const res = await fetch(base + '/audio/speech', {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ model: process.env.AUDIO_MODEL || 'tts-1', voice: 'alloy', input: prompt }),
+  });
+  if (!res.ok) throw new Error('Audio provider error ' + res.status);
+  const buf = Buffer.from(await res.arrayBuffer());
+  return { type: 'audio', text: 'Audio generated', audioBase64: buf.toString('base64') };
+}
+
+/* Tool id → provider mapping (mirrors js/data.js categories) */
+const IMAGE_TOOLS = new Set(['text-to-image', 'logo-generator', 'image-editor', 'bg-remover', 'photo-enhancer', 'avatar-generator', 'image-to-video']);
+const AUDIO_TOOLS = new Set(['text-to-speech', 'voice-generator', 'music-generator', 'podcast-creator', 'speech-to-text']);
+function providerFor(toolId) {
+  if (IMAGE_TOOLS.has(toolId)) return { env: 'IMAGE_API_KEY', run: callImageAPI };
+  if (AUDIO_TOOLS.has(toolId)) return { env: 'AUDIO_API_KEY', run: callAudioAPI };
+  return { env: 'LLM_API_KEY', run: callLLM };
+}
+
+/* POST /api/generate  { toolId, prompt }  →  { data: { type, text, ... } } */
 app.post('/api/generate', rateLimit, async (req, res) => {
   try {
     const { toolId, prompt } = req.body || {};
-    if (!toolId || !prompt?.trim()) {
+    if (!toolId || typeof toolId !== 'string' || !prompt?.trim()) {
       return res.status(400).json({ error: { message: 'toolId and prompt are required.' } });
     }
-    const prov = PROVIDERS[toolId] || PROVIDERS.default;
+    if (prompt.length > 4000) return res.status(400).json({ error: { message: 'Prompt too long (max 4000 chars).' } });
+    const prov = providerFor(toolId);
     const key = process.env[prov.env];
     if (!key) return res.status(503).json({ error: { message: 'Provider not configured. Add ' + prov.env + ' to server/.env' } });
     const data = await prov.run(prompt.trim(), key);
     res.json({ data });
   } catch (err) {
-    console.error('[generate]', err.message); // logged server-side only
+    console.error('[generate]', err.message); /* logged server-side only, never leaked */
     res.status(500).json({ error: { message: 'Generation failed. Please try again.' } });
   }
 });
