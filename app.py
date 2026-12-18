@@ -10,6 +10,12 @@ provider (the server only builds the URL — the browser loads the result
 directly from Pollinations). If a real provider key is configured (env var
 IMAGE_API_KEY / LLM_API_KEY, or the app_settings table via seed.sql), the
 premium OpenAI-compatible provider is used instead.
+
+Routing fix: VIDEO tools (text-to-video, video-summarizer, …) are routed to
+the IMAGE pipeline, not the text LLM. Previously they fell through to the
+text provider, which produced "The text provider did not return content"
+for video prompts. Keyless Pollinations renders a real cinematic preview
+frame for them.
 """
 import os
 import time
@@ -28,6 +34,11 @@ MAX_HITS = 30
 
 IMAGE_TOOLS = {"text-to-image", "logo-generator", "image-editor",
                "bg-remover", "photo-enhancer", "avatar-generator", "image-to-video"}
+# Video tools: rendered as cinematic preview frames via the image pipeline.
+# There is no keyless true-video provider, so an honest preview frame is the
+# correct behavior (and matches what the front end's Direct mode already does).
+VIDEO_TOOLS = {"text-to-video", "image-to-video", "video-editor",
+               "avatar-generator", "video-summarizer"}
 # Markers that identify an obviously fake/placeholder key. Kept specific so a
 # real provider key can never be falsely rejected.
 PLACEHOLDER_MARKERS = ("your_", "replace_with", "placeholder", "paste_", "sample_key", "xxx")
@@ -224,6 +235,15 @@ def generate():
         return jsonify({"error": {"message": "Prompt too long (max 4000 characters)."}}), 400
     if tool_id in IMAGE_TOOLS:
         data, err = call_image_api(prompt)
+    elif tool_id in VIDEO_TOOLS:
+        # Video tools render a cinematic preview frame through the image
+        # pipeline (keyless Pollinations) instead of the text provider —
+        # this was the cause of "The text provider did not return content".
+        frame_prompt = ("cinematic film still, dramatic lighting, high detail, "
+                        "movie scene: " + prompt)
+        data, err = call_image_api(frame_prompt)
+        if data:
+            data["text"] = "Video preview frame (keyless Pollinations mode)"
     else:
         data, err = call_llm(prompt)
     if err:
