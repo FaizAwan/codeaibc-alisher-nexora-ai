@@ -5,12 +5,15 @@ This module does two jobs on the published site:
    site no longer shows Flask's "NOT FOUND" page at the root URL.
 2. Exposes the real POST /api/generate endpoint the front end calls.
 
-API keys are read from the IMAGE_API_KEY / LLM_API_KEY environment variables,
-or from the app_settings table in PostgreSQL (edited via seed.sql inside the
-studio) — never from front-end code.
+Generation works out of the box with NO API KEY via the keyless Pollinations
+provider (the server only builds the URL — the browser loads the result
+directly from Pollinations). If a real provider key is configured (env var
+IMAGE_API_KEY / LLM_API_KEY, or the app_settings table via seed.sql), the
+premium OpenAI-compatible provider is used instead.
 """
 import os
 import time
+import urllib.parse
 import psycopg
 import requests
 from flask import Flask, jsonify, request, send_from_directory, abort
@@ -82,55 +85,82 @@ def _provider_detail(r):
         detail = ((r.json().get("error") or {}).get("message") or "").strip()
     except Exception:
         detail = ""
-    return (": " + detail) if detail else "."
+    return (": " + detail) if detail else ""
+
+
+def pollinations_image_url(prompt):
+    """Keyless real image generation: the browser loads this URL directly,
+    so the server never needs outbound internet access for it."""
+    q = urllib.parse.quote(prompt[:800], safe="")
+    seed = int(time.time() * 1000) % 1_000_000
+    return ("https://image.pollinations.ai/prompt/" + q
+            + "?width=1024&height=1024&nologo=true&seed=" + str(seed))
+
+
+def pollinations_text_url(prompt):
+    """Keyless real text generation endpoint (plain-text response)."""
+    return "https://text.pollinations.ai/" + urllib.parse.quote(prompt[:1000], safe="")
 
 
 def call_image_api(prompt):
-    """Real image generation via an OpenAI-compatible images endpoint.
-    Returns a displayable data: URL (base64) so the <img> always renders."""
+    """Real image generation.
+    Priority 1: a configured OpenAI-compatible key (premium quality).
+    Priority 2 (no key needed): keyless Pollinations — the server returns the
+    URL and the browser fetches the real AI image directly from it."""
     key = get_key("IMAGE_API_KEY", "image_api_key")
-    if not key:
-        return None, ("API key missing. Inside the studio, open seed.sql and replace "
-                      "REPLACE_WITH_YOUR_REAL_KEY with your real image API key, then "
-                      "press Publish again (the upsert now applies it).")
-    base = os.environ.get("IMAGE_BASE_URL", "https://api.openai.com/v1").rstrip("/")
-    model = os.environ.get("IMAGE_MODEL", "dall-e-3")
-    try:
-        r = requests.post(
-            base + "/images/generations",
-            headers={"Authorization": "Bearer " + key,
-                     "Content-Type": "application/json"},
-            json={"model": model, "prompt": prompt[:4000], "n": 1,
-                  "size": os.environ.get("IMAGE_SIZE", "1024x1024"),
-                  "response_format": "b64_json"},
-            timeout=90,
-        )
-    except requests.RequestException:
-        return None, "Could not reach the image AI provider. Check IMAGE_BASE_URL and try again."
-    if r.status_code in (401, 403):
-        return None, ("The image API key was rejected (HTTP %d). Open seed.sql in the studio, "
-                      "confirm your real key fully replaced the placeholder, and press "
-                      "Publish again." % r.status_code)
-    if r.status_code == 429:
-        return None, "The image provider is rate limiting this key. Wait a minute and try again."
-    if not r.ok:
-        return None, "Image provider error (HTTP %d)%s" % (r.status_code, _provider_detail(r))
-    item = (r.json().get("data") or [{}])[0]
-    if item.get("b64_json"):
+    if key:
+        base = os.environ.get("IMAGE_BASE_URL", "https://api.openai.com/v1").rstrip("/")
+        model = os.environ.get("IMAGE_MODEL", "dall-e-3")
+        try:
+            r = requests.post(
+                base + "/images/generations",
+                headers={"Authorization": "Bearer " + key,
+                         "Content-Type": "application/json"},
+                json={"model": model, "prompt": prompt[:4000], "n": 1,
+                      "size": os.environ.get("IMAGE_SIZE", "1024x1024"),
+                      "response_format": "b64_json"},
+                timeout=90,
+            )
+        except requests.RequestException:
+            # Premium provider unreachable — fall through to keyless mode
+            # instead of failing the whole request.
+            return {"type": "image",
+                    "url": pollinations_image_url(prompt),
+                    "text": "AI generated image (keyless Pollinations mode)"}, None
+        if r.status_code in (401, 403):
+            return None, ("The configured image API key was rejected (HTTP %d). "
+                          "Fix or remove the key in seed.sql — or leave it and "
+                          "keyless mode will be used." % r.status_code)
+        if r.status_code == 429:
+            return None, "The image provider is rate limiting this key. Wait a minute and try again."
+        if not r.ok:
+            return None, "Image provider error (HTTP %d)%s" % (r.status_code, _provider_detail(r))
+        item = (r.json().get("data") or [{}])[0]
+        if item.get("b64_json"):
+            return {"type": "image",
+                    "imageDataUrl": "data:image/png;base64," + item["b64_json"],
+                    "text": "AI generated image"}, None
+        if item.get("url"):
+            return {"type": "image", "url": item["url"], "text": "AI generated image"}, None
+        # No image data from the premium provider — use keyless mode.
         return {"type": "image",
-                "imageDataUrl": "data:image/png;base64," + item["b64_json"],
-                "text": "AI generated image"}, None
-    if item.get("url"):
-        return {"type": "image", "url": item["url"], "text": "AI generated image"}, None
-    return None, "Image provider returned no image data."
+                "url": pollinations_image_url(prompt),
+                "text": "AI generated image (keyless Pollinations mode)"}, None
+
+    # No key configured: keyless real generation (works immediately).
+    return {"type": "image",
+            "url": pollinations_image_url(prompt),
+            "text": "AI generated image (keyless Pollinations mode)"}, None
 
 
 def call_llm(prompt):
-    """Text / code / chat tools via any OpenAI-compatible chat endpoint."""
+    """Text / code / chat tools.
+    Priority 1: a configured OpenAI-compatible key. Priority 2 (no key):
+    return the keyless Pollinations text URL — the browser fetches the real
+    AI text directly from it, so no server-side key or internet is needed."""
     key = get_key("LLM_API_KEY", "llm_api_key")
     if not key:
-        return None, ("API key missing. Put your LLM API key in seed.sql "
-                      "(llm_api_key setting) or set LLM_API_KEY, then Publish.")
+        return {"type": "text", "url": pollinations_text_url(prompt), "text": ""}, None
     base = os.environ.get("LLM_BASE_URL", "https://api.openai.com/v1").rstrip("/")
     model = os.environ.get("LLM_MODEL", "gpt-4o-mini")
     try:
@@ -141,7 +171,7 @@ def call_llm(prompt):
                                 "messages": [{"role": "user", "content": prompt[:4000]}]},
                           timeout=90)
     except requests.RequestException:
-        return None, "Could not reach the text AI provider. Check LLM_BASE_URL."
+        return {"type": "text", "url": pollinations_text_url(prompt), "text": ""}, None
     if r.status_code in (401, 403):
         return None, "The text API key was rejected (HTTP %d). Check the key in seed.sql." % r.status_code
     if r.status_code == 429:
@@ -175,7 +205,9 @@ def static_files(filename):
 @app.get("/api/health")
 def health():
     has_image = get_key("IMAGE_API_KEY", "image_api_key") is not None
-    return jsonify({"data": {"ok": True, "imageKeyConfigured": has_image}})
+    return jsonify({"data": {"ok": True,
+                             "imageKeyConfigured": has_image,
+                             "keyless": True}})
 
 
 @app.post("/api/generate")

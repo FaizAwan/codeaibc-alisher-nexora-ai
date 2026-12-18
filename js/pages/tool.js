@@ -1,14 +1,16 @@
 /* ===== NEXORA AI — tool workspace =====
    API-first: every generation calls the real backend (POST api/generate),
    which on this platform is the Flask app (app.py) deployed on Publish.
-   Image/video tools NEVER fall back to mock results — if the backend or
-   API key is missing, a clear, actionable error is shown. Text tools may
-   fall back to a clearly labeled Demo Mode so the UI stays usable.
+   REAL generation works with NO API KEY via the keyless Pollinations
+   provider:
+   • Published site → backend returns a Pollinations image URL (or text URL)
+     and the browser loads the real AI result directly from it.
+   • Static preview (no backend) → the page calls Pollinations directly from
+     the browser. This is genuine AI output, clearly labeled — NOT mock data.
+   A labeled Demo sample is only used as a last resort for text tools when
+   even the keyless provider is unreachable.
    On load we probe GET api/health so the status banner reports the REAL
-   backend state (connected / key missing / not reachable) instead of a
-   generic guess.
-   Credits are only spent AFTER a successful generation, so failed image
-   attempts (key missing, timeout, provider error) no longer burn credits. */
+   backend state. Credits are only spent AFTER a successful generation. */
 (function () {
   const params = new URLSearchParams(location.search);
   const tool = TOOLS.find(t => t.id === params.get('id'));
@@ -89,23 +91,48 @@
   updateHint();
 
   /* ---------- real backend status probe (GET api/health) ----------
-     backendState: 'checking' | 'connected' | 'key-missing' | 'unreachable' */
+     backendState: 'checking' | 'connected' | 'unreachable' */
   let backendState = 'checking';
   (async function probeHealth() {
     try {
       const r = await fetch('api/health', { cache: 'no-store' });
       if (!r.ok) throw new Error('bad status');
-      const j = await r.json();
-      backendState = j?.data?.imageKeyConfigured ? 'connected' : 'key-missing';
+      await r.json();
+      backendState = 'connected';
     } catch {
       backendState = 'unreachable';
     }
   })();
 
   function statusLine() {
-    if (backendState === 'connected') return '<b>AI backend: connected ✓</b> Real generation is active on this published site.';
-    if (backendState === 'key-missing') return '<b>AI backend: connected, but no API key.</b> Open <code>seed.sql</code> in the studio and replace <code>REPLACE_WITH_YOUR_REAL_KEY</code> with your real key, then press <b>Publish</b>.';
-    return '<b>AI backend: not reachable in this static preview.</b> The preview serves files only — press <b>Publish</b> so the studio deploys <code>app.py</code> (Flask) with your key from <code>seed.sql</code>.';
+    if (backendState === 'connected')
+      return '<b>AI backend: connected ✓</b> Real generation is active via the keyless Pollinations provider. Add a premium API key in <code>seed.sql</code> for provider-grade quality.';
+    return '<b>AI backend: not reachable in this static preview.</b> Press <b>Publish</b> to deploy the Flask backend — meanwhile this page generates directly with the keyless Pollinations AI from your browser.';
+  }
+
+  /* ---------- keyless direct generation (browser → Pollinations) ----------
+     Used when no backend is reachable (static preview). REAL AI output. */
+  function directGenerateImage(prompt) {
+    return new Promise((resolve, reject) => {
+      const url = 'https://image.pollinations.ai/prompt/' + encodeURIComponent(prompt.slice(0, 800)) +
+        '?width=1024&height=1024&nologo=true&seed=' + Math.floor(Math.random() * 1e6);
+      const probe = new Image();
+      const t = setTimeout(() => { probe.src = ''; reject(new Error('timeout')); }, 90000);
+      probe.onload = () => { clearTimeout(t); resolve(url); };
+      probe.onerror = () => { clearTimeout(t); reject(new Error('provider unreachable')); };
+      probe.src = url;
+    });
+  }
+  async function directGenerateText(prompt) {
+    const c = new AbortController();
+    const t = setTimeout(() => c.abort(), 60000);
+    try {
+      const r = await fetch('https://text.pollinations.ai/' + encodeURIComponent(prompt.slice(0, 1000)), { signal: c.signal });
+      if (!r.ok) throw new Error('HTTP ' + r.status);
+      const txt = (await r.text()).trim();
+      if (!txt) throw new Error('empty response');
+      return txt;
+    } finally { clearTimeout(t); }
   }
 
   /* ---------- shared action bar (copy / download / save / share / clear) ---------- */
@@ -172,7 +199,7 @@
     out.appendChild(renderActions());
   }
 
-  /* Real generated image from the AI API (URL or base64 data URL) */
+  /* Real generated image from the AI provider (URL or base64 data URL) */
   function showImage(src, caption) {
     current = { kind: 'image', text: caption || 'AI generated image', src };
     out.innerHTML = '<h3>Result</h3>';
@@ -192,7 +219,7 @@
     out.appendChild(renderActions());
   }
 
-  /* ---------- error state (clear, actionable — no mock results) ---------- */
+  /* ---------- error state (clear, actionable) ---------- */
   function showError(title, msg) {
     out.innerHTML = `<div class="empty" style="padding:40px 10px"><div class="empty-ic">⚠</div>
       <h3>${title}</h3><p>${msg}</p>
@@ -209,8 +236,7 @@
 
     const u = Store.current();
     if (!u) { toast('Sign in to generate.'); setTimeout(() => location.href = 'auth.html', 800); return; }
-    /* Check credits up front, but only SPEND after a successful generation —
-       failed image attempts no longer burn a credit. */
+    /* Check credits up front, but only SPEND after a successful generation. */
     if (u.credits <= 0) {
       toast('Out of credits — upgrade your plan to keep creating.');
       setTimeout(() => location.href = 'pricing.html', 1200);
@@ -235,6 +261,13 @@
       updateHint();
       if (data.type === 'image' && (data.url || data.imageDataUrl)) {
         showImage(data.imageDataUrl || data.url, data.text);
+      } else if (data.type === 'text' && data.url) {
+        /* Keyless text: the backend gave us a Pollinations text URL — the
+           browser fetches the real AI text directly from it. */
+        fetch(data.url)
+          .then(r => { if (!r.ok) throw new Error('HTTP ' + r.status); return r.text(); })
+          .then(txt => showText(txt.trim() || data.text || 'Result ready.'))
+          .catch(() => showText('The text provider did not return content. Please try again.'));
       } else if (data.type === 'audio' && data.audioBase64) {
         showText('🔊 Audio generated successfully.\n\nA ' + (data.audioBase64.length / 1024 | 0) + ' KB audio file was returned by the AI provider.');
       } else {
@@ -266,40 +299,51 @@
         banner.hidden = true;
         finish(data);
       })
-      .catch(err => {
+      .catch(async err => {
         clearTimeout(timeout);
         btn.disabled = false; btn.textContent = '✦ Generate';
 
-        /* A timeout is NOT "backend not connected" — give it its own message. */
-        if (err.name === 'AbortError') {
+        /* A timeout with a live backend is a slow provider, not "offline". */
+        if (err.name === 'AbortError' && backendState === 'connected') {
           showError('Generation timed out',
             'The AI provider took longer than 90 seconds to respond. Try a shorter or simpler prompt and generate again. No credit was used.');
           return;
         }
 
-        const offline = err.name === 'TypeError' || /HTTP 404/.test(err.message || '');
-        if (wantsImage) {
-          /* Image/video tools: NEVER show mock images — show a clear error.
-             If the server sent a specific message (e.g. "API key missing…",
-             a provider detail, or a content-policy rejection), show it verbatim. */
-          showError(
-            offline ? 'AI backend not connected' : 'Image generation failed',
-            offline
-              ? statusLine() + ' No mock images are ever shown.'
-              : escapeHtml(err.message)
-          );
-        } else if (backendState === 'connected') {
-          /* Backend is live but the call failed — show the real error, no demo */
-          showError('Generation failed', escapeHtml(err.message));
-        } else {
-          /* Text tools: labeled Demo Mode fallback ONLY while the backend is
-             genuinely unreachable (static preview). The banner reports the
-             true backend state — it is never hidden manually. */
-          bannerText.innerHTML = '<b>Demo Mode.</b> ' + statusLine() + ' This result is a labeled sample, not a real AI output.';
+        const offline = err.name === 'TypeError' || err.name === 'AbortError' || /HTTP 404/.test(err.message || '');
+        if (offline) {
+          /* No backend here (static preview) → REAL keyless generation
+             directly from the browser via Pollinations. Truthfully labeled. */
           banner.hidden = false;
-          const demo = DEMO_OUTPUT[tool.cat];
-          setTimeout(() => finish(demo.type === 'image' ? { type:'text', text: demo.caption } : demo), 600);
+          bannerText.innerHTML = '<b>Direct mode (no backend in this preview).</b> Generating with the real, keyless Pollinations AI straight from your browser — genuine AI output, not a mock.';
+          try {
+            if (wantsImage) {
+              const url = await directGenerateImage(promptVal || file?.name || 'abstract digital art');
+              banner.hidden = true;
+              finish({ type: 'image', url, text: 'AI generated image (keyless Pollinations mode)' });
+            } else {
+              const txt = await directGenerateText(promptVal);
+              banner.hidden = true;
+              finish({ type: 'text', text: txt });
+            }
+          } catch (derr) {
+            banner.hidden = true;
+            if (wantsImage) {
+              showError('Image generation failed',
+                statusLine() + ' The keyless Pollinations provider also could not be reached right now. No credit was used.');
+            } else {
+              /* Last resort for text tools: clearly labeled demo sample. */
+              banner.hidden = false;
+              bannerText.innerHTML = '<b>Demo Mode.</b> ' + statusLine() + ' This result is a labeled sample, not a real AI output.';
+              const demo = DEMO_OUTPUT[tool.cat];
+              setTimeout(() => finish(demo.type === 'image' ? { type: 'text', text: demo.caption } : demo), 600);
+            }
+          }
+          return;
         }
+
+        /* Backend reachable but the call failed — show the real error. */
+        showError('Generation failed', escapeHtml(err.message));
       });
   });
 

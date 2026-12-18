@@ -6,10 +6,15 @@ per-tool workspaces, user dashboard, pricing, auth and admin console.
 ## Tech
 - **Front end:** HTML5 + CSS3 + vanilla JS (no build step). Entry: `index.html`.
 - **Live AI backend (deployed by the studio on Publish):** `app.py` (Flask) exposes
-  `POST /api/generate` and `GET /api/health`. It performs **real** image generation
-  (OpenAI-compatible images endpoint) and text generation (chat endpoint). API keys are
-  read from the `IMAGE_API_KEY` / `LLM_API_KEY` environment variables, or from the
-  `app_settings` PostgreSQL table (edit `seed.sql` inside the studio) — never from front-end code.
+  `POST /api/generate` and `GET /api/health`.
+- **Real generation with NO API KEY:** image and text tools use the keyless
+  **Pollinations** provider out of the box. The server only builds the result URL —
+  the browser loads the real AI image/text directly from Pollinations, so no
+  server-side key or outbound internet is required.
+- **Optional premium keys:** set `IMAGE_API_KEY` / `LLM_API_KEY` environment
+  variables, or put real keys in the `app_settings` PostgreSQL table via `seed.sql`.
+  When a valid key is present it is used automatically (higher quality); otherwise
+  keyless mode is used. Keys never reach the browser.
 - **Demo data:** users, history, favorites, credits and plans are stored in **localStorage** — browser-only, clearly labeled.
 - **Legacy:** `server/index.js` (Express) is kept for local self-hosting but is NOT run by this platform's hosting; the deployed backend is Flask.
 
@@ -22,19 +27,22 @@ app.py  schema.sql  seed.sql  requirements.txt
 server/ index.js .env.example   (optional local Express variant)
 ```
 
-## How to get REAL image generation (inside this studio)
-1. Get an API key from an OpenAI-compatible image provider (e.g. OpenAI DALL·E).
-2. In the studio, open `seed.sql` and replace `REPLACE_WITH_YOUR_REAL_KEY` for
-   `image_api_key` (and optionally `llm_api_key`) with your real key. The key is stored
-   server-side in PostgreSQL and is never sent to the browser.
-   (Alternative: set the `IMAGE_API_KEY` environment variable if your studio exposes one.)
-3. Press **Publish**. The studio deploys `app.py` and runs `schema.sql` / `seed.sql`.
-4. Open the published site → Text-to-Image → Generate. The result is a real AI image
-   (returned as base64 so it always displays and downloads).
+## How generation works
+1. **Published site (press Publish):** the Flask backend answers `/api/generate`.
+   With no key configured it returns a Pollinations URL and the browser shows the
+   real AI result. With a valid key in `seed.sql` it calls the premium provider.
+2. **Static preview (while editing):** there is no backend, so the tool page
+   generates directly from the browser via keyless Pollinations — real AI output,
+   labeled "Direct mode" in the banner. Text tools fall back to a labeled demo
+   sample only if Pollinations itself is unreachable.
+
+## Optional: premium provider quality
+1. Get an API key from an OpenAI-compatible provider (e.g. OpenAI DALL·E).
+2. In the studio, open `seed.sql` and replace `REPLACE_WITH_YOUR_REAL_KEY` with your
+   real key, then press **Publish**. The upsert applies it server-side only.
+3. From then on, generations automatically use the premium provider.
 
 ## Honest limits
-- In the **static preview** (before Publish) no server runs, so image tools correctly show
-  "AI backend not connected" with setup steps — mock images are never shown.
-- Text tools show a clearly labeled Demo Mode in the static preview.
+- Pollinations keyless mode is rate-limited and slower than paid providers at peak times.
 - For production hardening: move localStorage data into PostgreSQL, hash passwords with
   bcrypt server-side, and put the rate limiter behind Redis.
