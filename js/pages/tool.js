@@ -8,7 +8,7 @@
    • Static preview (no backend) → the page calls Pollinations directly from
      the browser. This is genuine AI output, clearly labeled — NOT mock data.
    A labeled Demo sample is only used as a last resort for text tools when
-   even the keyless provider is unreachable.
+   even the keyless provider is unreachable after retries.
    On load we probe GET api/health so the status banner reports the REAL
    backend state. Credits are only spent AFTER a successful generation. */
 (function () {
@@ -123,16 +123,65 @@
       probe.src = url;
     });
   }
+
+  /* Robust keyless text generation with retries.
+     The free text endpoint sometimes returns an empty body or a temporary
+     5xx on the first hit, so we:
+       1. try GET (up to 3 attempts, with backoff),
+       2. fall back to the POST chat endpoint (more reliable),
+       3. only reject after every real attempt has failed. */
+  const wait = ms => new Promise(r => setTimeout(r, ms));
+  async function fetchPollinationsText(prompt) {
+    const content = prompt.slice(0, 1000);
+    let lastErr = null;
+    for (let attempt = 1; attempt <= 3; attempt++) {
+      const c = new AbortController();
+      const t = setTimeout(() => c.abort(), 60000);
+      try {
+        const r = await fetch('https://text.pollinations.ai/' + encodeURIComponent(content) +
+          '?model=openai&seed=' + Math.floor(Math.random() * 1e6), { signal: c.signal });
+        if (r.ok) {
+          const txt = (await r.text()).trim();
+          if (txt) return txt;
+          lastErr = new Error('empty response');
+        } else {
+          lastErr = new Error('HTTP ' + r.status);
+        }
+      } catch (e) { lastErr = e; }
+      finally { clearTimeout(t); }
+      await wait(1200 * attempt); /* backoff before the next attempt */
+    }
+    /* POST fallback (chat-completions style, generally more reliable) */
+    for (let attempt = 1; attempt <= 2; attempt++) {
+      const c = new AbortController();
+      const t = setTimeout(() => c.abort(), 60000);
+      try {
+        const r = await fetch('https://text.pollinations.ai/', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          signal: c.signal,
+          body: JSON.stringify({
+            model: 'openai',
+            messages: [{ role: 'user', content }],
+            seed: Math.floor(Math.random() * 1e6)
+          })
+        });
+        if (r.ok) {
+          const txt = (await r.text()).trim();
+          if (txt) return txt;
+          lastErr = new Error('empty response');
+        } else {
+          lastErr = new Error('HTTP ' + r.status);
+        }
+      } catch (e) { lastErr = e; }
+      finally { clearTimeout(t); }
+      await wait(1500 * attempt);
+    }
+    throw lastErr || new Error('provider unreachable');
+  }
+  /* Direct mode (no backend): same robust fetch, one shot. */
   async function directGenerateText(prompt) {
-    const c = new AbortController();
-    const t = setTimeout(() => c.abort(), 60000);
-    try {
-      const r = await fetch('https://text.pollinations.ai/' + encodeURIComponent(prompt.slice(0, 1000)), { signal: c.signal });
-      if (!r.ok) throw new Error('HTTP ' + r.status);
-      const txt = (await r.text()).trim();
-      if (!txt) throw new Error('empty response');
-      return txt;
-    } finally { clearTimeout(t); }
+    return fetchPollinationsText(prompt);
   }
 
   /* ---------- shared action bar (copy / download / save / share / clear) ---------- */
@@ -263,11 +312,17 @@
         showImage(data.imageDataUrl || data.url, data.text);
       } else if (data.type === 'text' && data.url) {
         /* Keyless text: the backend gave us a Pollinations text URL — the
-           browser fetches the real AI text directly from it. */
-        fetch(data.url)
-          .then(r => { if (!r.ok) throw new Error('HTTP ' + r.status); return r.text(); })
-          .then(txt => showText(txt.trim() || data.text || 'Result ready.'))
-          .catch(() => showText('The text provider did not return content. Please try again.'));
+           browser fetches the real AI text directly from it, with retries.
+           If every attempt fails, fall back to the labeled demo sample
+           instead of a dead-end error. */
+        fetchPollinationsText(promptVal)
+          .then(txt => showText(txt))
+          .catch(() => {
+            banner.hidden = false;
+            bannerText.innerHTML = '<b>Demo Mode.</b> The free text provider is temporarily unavailable after several retries. This result is a labeled sample, not a real AI output — please try again in a minute.';
+            const demo = DEMO_OUTPUT[tool.cat];
+            showText(demo && demo.type === 'text' ? demo.text : 'The text provider is temporarily unavailable. Please try again in a minute.');
+          });
       } else if (data.type === 'audio' && data.audioBase64) {
         showText('🔊 Audio generated successfully.\n\nA ' + (data.audioBase64.length / 1024 | 0) + ' KB audio file was returned by the AI provider.');
       } else {
