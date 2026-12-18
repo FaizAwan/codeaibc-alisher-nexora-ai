@@ -18,14 +18,16 @@ from flask import Flask, jsonify, request, send_from_directory, abort
 # Serve the static site from the project root; the API routes are added below.
 app = Flask(__name__, static_folder=None)
 
-# Simple in-memory rate limit: 20 requests / 10 min per IP (Redis in prod)
+# Simple in-memory rate limit: 30 requests / 10 min per IP (Redis in prod)
 _HITS = {}
 WINDOW = 600
-MAX_HITS = 20
+MAX_HITS = 30
 
 IMAGE_TOOLS = {"text-to-image", "logo-generator", "image-editor",
                "bg-remover", "photo-enhancer", "avatar-generator", "image-to-video"}
-PLACEHOLDER_MARKERS = ("your_", "replace_with", "here", "xxx")
+# Markers that identify an obviously fake/placeholder key. Kept specific so a
+# real provider key can never be falsely rejected.
+PLACEHOLDER_MARKERS = ("your_", "replace_with", "placeholder", "paste_", "sample_key", "xxx")
 
 # Files that may be served to browsers. Everything else (app.py, schema.sql,
 # seed.sql, requirements.txt, server/*, README.md) stays private.
@@ -73,14 +75,24 @@ def rate_limited(ip):
     return False
 
 
+def _provider_detail(r):
+    """Extract the provider's own error message so content-policy and
+    validation errors are readable instead of a bare HTTP status."""
+    try:
+        detail = ((r.json().get("error") or {}).get("message") or "").strip()
+    except Exception:
+        detail = ""
+    return (": " + detail) if detail else "."
+
+
 def call_image_api(prompt):
     """Real image generation via an OpenAI-compatible images endpoint.
     Returns a displayable data: URL (base64) so the <img> always renders."""
     key = get_key("IMAGE_API_KEY", "image_api_key")
     if not key:
-        return None, ("API key missing. Inside the studio, put your image API key in "
-                      "seed.sql (image_api_key setting) or set the IMAGE_API_KEY "
-                      "environment variable, then press Publish again.")
+        return None, ("API key missing. Inside the studio, open seed.sql and replace "
+                      "REPLACE_WITH_YOUR_REAL_KEY with your real image API key, then "
+                      "press Publish again (the upsert now applies it).")
     base = os.environ.get("IMAGE_BASE_URL", "https://api.openai.com/v1").rstrip("/")
     model = os.environ.get("IMAGE_MODEL", "dall-e-3")
     try:
@@ -95,10 +107,14 @@ def call_image_api(prompt):
         )
     except requests.RequestException:
         return None, "Could not reach the image AI provider. Check IMAGE_BASE_URL and try again."
-    if r.status_code == 401:
-        return None, "The image API key was rejected (401). Check the key in seed.sql or IMAGE_API_KEY."
+    if r.status_code in (401, 403):
+        return None, ("The image API key was rejected (HTTP %d). Open seed.sql in the studio, "
+                      "confirm your real key fully replaced the placeholder, and press "
+                      "Publish again." % r.status_code)
+    if r.status_code == 429:
+        return None, "The image provider is rate limiting this key. Wait a minute and try again."
     if not r.ok:
-        return None, "Image provider error (HTTP %d). Please try again." % r.status_code
+        return None, "Image provider error (HTTP %d)%s" % (r.status_code, _provider_detail(r))
     item = (r.json().get("data") or [{}])[0]
     if item.get("b64_json"):
         return {"type": "image",
@@ -126,8 +142,12 @@ def call_llm(prompt):
                           timeout=90)
     except requests.RequestException:
         return None, "Could not reach the text AI provider. Check LLM_BASE_URL."
+    if r.status_code in (401, 403):
+        return None, "The text API key was rejected (HTTP %d). Check the key in seed.sql." % r.status_code
+    if r.status_code == 429:
+        return None, "The text provider is rate limiting this key. Wait a minute and try again."
     if not r.ok:
-        return None, "Text provider error (HTTP %d). Please try again." % r.status_code
+        return None, "Text provider error (HTTP %d)%s" % (r.status_code, _provider_detail(r))
     text = (r.json().get("choices") or [{}])[0].get("message", {}).get("content", "")
     return {"type": "text", "text": text}, None
 

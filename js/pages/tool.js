@@ -6,7 +6,9 @@
    fall back to a clearly labeled Demo Mode so the UI stays usable.
    On load we probe GET api/health so the status banner reports the REAL
    backend state (connected / key missing / not reachable) instead of a
-   generic guess. */
+   generic guess.
+   Credits are only spent AFTER a successful generation, so failed image
+   attempts (key missing, timeout, provider error) no longer burn credits. */
 (function () {
   const params = new URLSearchParams(location.search);
   const tool = TOOLS.find(t => t.id === params.get('id'));
@@ -82,7 +84,7 @@
   const hint = document.getElementById('creditHint');
   function updateHint() {
     const u = Store.current();
-    hint.textContent = u ? `Credits: ${u.credits} · 1 credit per generation (${u.plan.toUpperCase()} plan)` : 'Sign in to generate — free accounts get 25 credits.';
+    hint.textContent = u ? `Credits: ${u.credits} · 1 credit per successful generation (${u.plan.toUpperCase()} plan)` : 'Sign in to generate — free accounts get 25 credits.';
   }
   updateHint();
 
@@ -177,7 +179,6 @@
     const img = document.createElement('img');
     img.className = 'gen-img';
     img.alt = current.text;
-    img.style.borderRadius = '10px';
     img.src = src;
     img.onerror = () => {
       const p = document.createElement('p');
@@ -208,8 +209,13 @@
 
     const u = Store.current();
     if (!u) { toast('Sign in to generate.'); setTimeout(() => location.href = 'auth.html', 800); return; }
-    const spend = Store.spendCredit();
-    if (spend.error) { toast(spend.error); setTimeout(() => location.href = 'pricing.html', 1200); return; }
+    /* Check credits up front, but only SPEND after a successful generation —
+       failed image attempts no longer burn a credit. */
+    if (u.credits <= 0) {
+      toast('Out of credits — upgrade your plan to keep creating.');
+      setTimeout(() => location.href = 'pricing.html', 1200);
+      return;
+    }
     updateHint();
 
     btn.disabled = true;
@@ -222,8 +228,11 @@
     const wantsImage = ['image', 'video'].includes(tool.cat);
 
     const finish = (data) => {
+      const spent = Store.spendCredit();
+      if (spent.error) toast(spent.error);
       Store.addHistory({ tool: tool.name, toolId: tool.id, prompt: promptVal || (file ? file.name : '') });
       btn.disabled = false; btn.textContent = '✦ Generate again';
+      updateHint();
       if (data.type === 'image' && (data.url || data.imageDataUrl)) {
         showImage(data.imageDataUrl || data.url, data.text);
       } else if (data.type === 'audio' && data.audioBase64) {
@@ -260,11 +269,19 @@
       .catch(err => {
         clearTimeout(timeout);
         btn.disabled = false; btn.textContent = '✦ Generate';
-        const offline = err.name === 'TypeError' || err.name === 'AbortError' || /HTTP 404/.test(err.message || '');
+
+        /* A timeout is NOT "backend not connected" — give it its own message. */
+        if (err.name === 'AbortError') {
+          showError('Generation timed out',
+            'The AI provider took longer than 90 seconds to respond. Try a shorter or simpler prompt and generate again. No credit was used.');
+          return;
+        }
+
+        const offline = err.name === 'TypeError' || /HTTP 404/.test(err.message || '');
         if (wantsImage) {
           /* Image/video tools: NEVER show mock images — show a clear error.
-             If the server sent a specific message (e.g. "API key missing…"),
-             show it verbatim; otherwise explain the static-preview situation. */
+             If the server sent a specific message (e.g. "API key missing…",
+             a provider detail, or a content-policy rejection), show it verbatim. */
           showError(
             offline ? 'AI backend not connected' : 'Image generation failed',
             offline

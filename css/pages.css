@@ -55,7 +55,9 @@
 .ws-panel{padding:24px;display:flex;flex-direction:column;gap:16px}
 .ws-output{min-height:340px;padding:24px;display:flex;flex-direction:column;gap:14px}
 .output-actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:auto}
-.gen-img{width:100%;aspect-ratio:16/10;border-radius:var(--radius-sm);border:1px solid var(--border);background:conic-gradient(from 120deg at 50% 40%,#8b5cf6,#6366f1,#22d3ee,#8b5cf6);filter:saturate(1.1)}
+/* Generated image: natural aspect ratio — a square 1024×1024 result must not
+   be stretched into a fixed 16:10 box */
+.gen-img{width:100%;height:auto;display:block;border-radius:var(--radius-sm);border:1px solid var(--border)}
 .gen-text{white-space:pre-wrap;line-height:1.7;font-size:.95rem}
 .demo-banner{display:flex;gap:10px;align-items:flex-start;padding:12px 14px;border-radius:12px;background:rgba(251,191,36,.08);border:1px solid rgba(251,191,36,.35);font-size:.85rem;color:var(--warning)}
 .file-drop{border:1.5px dashed var(--border);border-radius:12px;padding:22px;text-align:center;color:var(--muted);cursor:pointer;transition:border-color var(--dur)}
